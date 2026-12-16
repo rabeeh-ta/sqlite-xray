@@ -1,0 +1,14 @@
+# generated at run time
+build/
+runs/
+__pycache__/
+*.pyc
+
+# your own databases and their backups
+uploads/
+backups/
+*.db
+*.sqlite
+*.sqlite3
+
+.DS_Store
