@@ -3,6 +3,10 @@
 A visual, step-through debugger for the `sqlite3.c` in the folder above. It shows what each layer
 (compiler, VDBE, B-tree, pager, VFS) does while your query runs.
 
+**Try it online: https://rabeeh-ta.github.io/sqlite-xray/**. The online demo replays traces that were recorded in
+advance on `shop.db`, a small made-up database: the example queries, plus the first page of each table in
+Tables mode. It is read-only. To trace any SQL, or to use your own databases, run it on your computer (below).
+
 ## Setup
 
 The app traces a real copy of SQLite, so it must sit inside the SQLite **3.55.0** amalgamation folder
@@ -81,11 +85,23 @@ opens the file read-only (`mode=ro&immutable=1`) and picks:
 
 Examples that a schema cannot support (for example, no index) are left out, with a note.
 
+## The online demo (GitHub Pages)
+
+GitHub Pages only serves files, so `tools/build_site.py` does ahead of time what `server.py` does on request.
+It makes `shop.db` (made-up customers, products and orders), traces its example queries with the same
+instrumented `sqlite3.c`, and writes the traces, the table data and `sqlite3.c` (in chunks) as JSON in `_site/`.
+`site/static.js` is added to the page there: it answers the app's `/api/` requests from those files.
+
+    python3 sqlite-xray/tools/build_site.py             # build _site/ (test it with: python3 -m http.server -d sqlite-xray/_site)
+    python3 sqlite-xray/tools/build_site.py --publish   # build, then push _site/ to the gh-pages branch
+
 ## Files
 
     server.py        build + HTTP API (trace, upload, example queries, source lines)
     tracer.c         the instrumented runner (writes one JSON trace per run)
     web/             the UI (plain HTML/CSS/JS, no libraries; JetBrains Mono, OFL, in web/fonts)
+    site/static.js   online demo only: answers the UI's API requests from recorded files
+    tools/           build_site.py, which builds the online demo into _site/
     build/           generated: patched source + tracer binary
     runs/            generated: the 12 most recent runs (copies of the DB + trace JSON)
     uploads/         databases you uploaded

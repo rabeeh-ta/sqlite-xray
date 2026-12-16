@@ -236,12 +236,20 @@ function renderWelcome() {
   setGuide({
     eyebrow: 'Start here', tag: 'intro', tagCls: 'chapter--c', title: 'How to use SQLite X-Ray',
     body: [h('p', null, 'Every SQL statement goes down the same path through sqlite3.c. This tool records that path for one statement and lets you walk through it.'),
+      window.XRAY_STATIC ? callout('tip', '◎', 'Online demo', ['This page replays traces recorded in advance on shop.db, a small made-up database. To trace any SQL on your own database, ',
+        h('a', { href: XRAY_STATIC.repo, target: '_blank', rel: 'noopener' }, 'run SQLite X-Ray on your computer'), '.']) : null,
       h('ol', { class: 'steps' },
-        h('li', null, 'Choose your database at the top (or ', h('b', null, 'Upload'), ' one). The ', h('b', null, 'examples'), ' on the left are written for its own tables.'),
-        h('li', null, 'Press ', h('b', null, 'Trace query'), '. It runs on an instrumented copy of your sqlite3.c.'),
+        window.XRAY_STATIC
+          ? h('li', null, 'The ', h('b', null, 'examples'), ' on the left are written for the tables of shop.db.')
+          : h('li', null, 'Choose your database at the top (or ', h('b', null, 'Upload'), ' one). The ', h('b', null, 'examples'), ' on the left are written for its own tables.'),
+        h('li', null, 'Press ', h('b', null, 'Trace query'), window.XRAY_STATIC
+          ? '. It loads what an instrumented copy of sqlite3.c recorded while running that query.'
+          : '. It runs on an instrumented copy of your sqlite3.c.'),
         h('li', null, 'Walk through the ', h('b', null, '8 stages'), ' with Next, or click the dots under the stage.'),
         h('li', null, 'In ', h('b', null, 'Execute'), ', step through the bytecode like a debugger and watch cursors, pages and the disk.')),
-      callout('insight', '✦', 'Key idea', 'Your data.db and sqlite3.c are never changed: queries run on a copy, and even INSERTs only touch the copy.')],
+      callout('insight', '✦', 'Key idea', window.XRAY_STATIC
+        ? 'Queries run on a copy of the database, so even INSERT, UPDATE and DELETE leave shop.db unchanged.'
+        : 'Your data.db and sqlite3.c are never changed: queries run on a copy, and even INSERTs only touch the copy.')],
     backDisabled: true, nextLabel: 'Trace this query', onNext: runTrace,
     hint: '<kbd>⌘</kbd><kbd>↵</kbd> traces from the editor',
   });

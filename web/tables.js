@@ -250,7 +250,7 @@ function renderTbBar() {
   }
   const add = $('#tbAdd');
   add.disabled = !t || !t.editable || !TB.editing;
-  add.title = !t ? '' : !t.editable ? `${t.name} is read-only here` : TB.editing ? `Add a new row to ${t.name}` : 'Switch Editing on (right panel) to add rows';
+  add.title = !t ? '' : window.XRAY_STATIC ? 'The online demo is read-only' : !t.editable ? `${t.name} is read-only here` : TB.editing ? `Add a new row to ${t.name}` : 'Switch Editing on (right panel) to add rows';
   $('#tbXray').disabled = !t || !!t.error;
 }
 function renderPager() {
@@ -361,6 +361,7 @@ function followFk(fk, v) {
 function editCell(td) {
   const t = curT(), tr = td.closest('tr'), i = +tr.dataset.i, name = td.dataset.col, c = colMeta(name);
   selectRow(i);
+  if (window.XRAY_STATIC) return toast('The online demo is read-only. Run SQLite X-Ray on your computer to edit your own databases.', 'warn');
   if (!t.editable) return toast(`${t.name} is read-only here (a view, a virtual table, or a table without a key).`, 'warn');
   if (!TB.editing) return toast('Switch Editing on (right panel) to change values.', 'warn');
   if (c.gen) return toast(`${name} is a generated column: SQLite computes it.`, 'warn');
@@ -629,6 +630,12 @@ function renderNoTables() {
 function renderEditCard() {
   const box = $('#tbEdit');
   box.innerHTML = '';
+  if (window.XRAY_STATIC) {
+    box.append(h('div', { class: 'tb-edit__head' }, h('span', { class: 'eyebrow' }, 'Editing'), h('span', { class: 'tb-edit__state' }, 'off')),
+      h('p', { class: 'small' }, 'The online demo is read-only: browse, sort, search and follow links. To edit your own databases, ',
+        h('a', { href: XRAY_STATIC.repo, target: '_blank', rel: 'noopener' }, 'run SQLite X-Ray on your computer'), '.'));
+    return;
+  }
   const sw = h('button', { class: 'switch', 'aria-pressed': String(TB.editing), 'aria-label': 'Editing', title: TB.editing ? 'Switch editing off' : 'Switch editing on', onclick: toggleEditing });
   box.append(h('div', { class: 'tb-edit__head' }, h('span', { class: 'eyebrow' }, 'Editing'),
     h('span', { class: 'tb-edit__state' + (TB.editing ? ' is-on' : '') }, TB.editing ? 'on' : 'off'), sw));
