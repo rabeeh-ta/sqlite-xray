@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQLite X-Ray — see sqlite3.c run your query</title>
+<meta name="description" content="See inside SQLite: step through one query as it goes through the tokenizer, parser, query planner, VDBE bytecode, B-tree, pager and VFS of the real sqlite3.c.">
+<script>
+  try {
+    if (localStorage.getItem('xray.theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+    if (localStorage.getItem('xray.mode') === 'tables') document.documentElement.dataset.mode = 'tables';
+  } catch (e) {}
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cg fill='%23f5f0e6' stroke='%231d1d1b' stroke-width='2.5'%3E%3Cpath d='M5 22v4c0 2 5 3.5 11 3.5s11-1.5 11-3.5v-4'/%3E%3Cpath d='M5 14v8c0 2 5 3.5 11 3.5s11-1.5 11-3.5v-8'/%3E%3Cpath d='M5 6v8c0 2 5 3.5 11 3.5s11-1.5 11-3.5V6'/%3E%3Cellipse cx='16' cy='6' rx='11' ry='3.5'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="window">
+  <header class="topbar">
+    <button class="tool icon-only" id="sideToggle" title="Show / hide the side panel">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/></svg>
+    </button>
+    <a class="brand" href="#" onclick="return false">
+      <svg class="logo" width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="4" y="3" width="24" height="7" rx="2.4" fill="var(--t1)" stroke="var(--ink)" stroke-width="1.8"/>
+        <rect x="4" y="12.5" width="24" height="7" rx="2.4" fill="var(--t2)" stroke="var(--ink)" stroke-width="1.8"/>
+        <path d="M4 22v4.6a12 2.6 0 0 0 24 0V22" fill="var(--t3)" stroke="var(--ink)" stroke-width="1.8"/>
+        <ellipse cx="16" cy="22" rx="12" ry="2.6" fill="var(--t4)" stroke="var(--ink)" stroke-width="1.8"/>
+      </svg>
+      <span class="brand__name">SQLite <span>X-Ray</span></span>
+    </a>
+    <div class="dbpick">
+      <label class="dbfield" for="db" title="The database to run the query on (a copy is used, the file is never changed)">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><ellipse cx="8" cy="3.5" rx="5.5" ry="2"/><path d="M2.5 3.5v9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-9M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2"/></svg>
+        <select id="db"></select>
+      </label>
+      <button id="upload" class="tool" title="Bring your own SQLite database: pick a file, or drop one anywhere on the page">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 11v2.5h11V11"/></svg>Upload</button>
+      <input id="file" type="file" hidden accept=".db,.sqlite,.sqlite3,.db3">
+    </div>
+    <div class="topbar__end">
+      <span class="layers-mini" id="legend"></span>
+      <button class="tool icon-only" id="theme" title="Light / dark theme">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1Z"/></svg>
+      </button>
+      <div class="seg seg--top" role="tablist" aria-label="Mode">
+        <button id="modeXray" role="tab" class="is-on" aria-selected="true" title="X-Ray: trace a query through every layer of sqlite3.c">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="1.8" width="12" height="3.6" rx="1.2"/><rect x="2" y="6.2" width="12" height="3.6" rx="1.2"/><rect x="2" y="10.6" width="12" height="3.6" rx="1.2"/></svg>X-Ray</button>
+        <button id="modeTables" role="tab" aria-selected="false" title="Tables: browse the data, and edit it when you switch editing on">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="2.3" width="12.4" height="11.4" rx="1.8"/><path d="M1.8 6.2h12.4M1.8 10h12.4M6.2 6.2v7.5"/></svg>Tables</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="body xray-body">
+    <aside class="sidebar">
+      <div class="tree-root">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h12M2 8h8M2 12h10"/></svg>
+        Query <span class="tree-root__meta">first statement is traced</span>
+      </div>
+      <div class="editor card">
+        <textarea id="sql" spellcheck="false" rows="4" aria-label="SQL to trace"></textarea>
+        <div class="editor__row">
+          <button id="run" class="btn-pop run-btn">
+            <svg width="13" height="13" viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z" fill="currentColor"/></svg>Trace query</button>
+          <span class="kbd-hint"><kbd>⌘</kbd><kbd>↵</kbd></span>
+        </div>
+        <label class="steps-cap">record up to <input id="maxsteps" type="number" min="50" max="200000" step="1000" value="20000"> steps</label>
+      </div>
+      <div id="status" class="status"></div>
+      <div class="tree-root tree-root--ex">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor"><path d="M1.5 3.5a1 1 0 0 1 1-1h3.8l1.4 1.6h5.8a1 1 0 0 1 1 1v7.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/></svg>
+        Examples <span class="tree-root__meta" id="exCount"></span>
+      </div>
+      <nav class="course" id="presets"></nav>
+      <div class="progress card">
+        <div class="progress__head"><span class="eyebrow">Stages seen</span><span class="progress__pct" id="progPct">0 / 8</span></div>
+        <div class="bar"><span id="progBar" style="width:0%"></span></div>
+      </div>
+    </aside>
+
+    <main class="sheet">
+      <div class="lesson-head">
+        <div class="crumb" id="crumb">SQLite X-Ray <span>/</span> start</div>
+        <div class="lesson-head__row">
+          <h1 class="title" id="title">What happens inside SQLite?</h1>
+          <div class="tags" id="tags"></div>
+        </div>
+        <p class="subtitle" id="subtitle">Trace a query and watch every layer of sqlite3.c do its part.</p>
+      </div>
+      <div class="stage" id="stage"></div>
+      <div class="timeline card" id="timeline"></div>
+    </main>
+
+    <aside class="rail">
+      <section class="guide card">
+        <div class="guide__meta">
+          <span class="eyebrow" id="guideStep">Start</span>
+          <span class="chapter" id="guideTag">intro</span>
+        </div>
+        <h2 class="guide__title" id="guideTitle"></h2>
+        <div class="guide__content" id="guideBody"></div>
+        <div class="guide__nav">
+          <button class="btn-ghost" id="back">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 8H3M7 4 3 8l4 4"/></svg>Back</button>
+          <button class="btn-pop btn-next" id="next"><span class="btn-next__label">Next</span>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+        </div>
+        <div class="guide__hint" id="guideHint"></div>
+      </section>
+      <section class="goals card" id="goals"></section>
+    </aside>
+  </div>
+
+  <!-- Tables mode: browse (and, when switched on, edit) the selected database -->
+  <div class="body tb-body">
+    <aside class="sidebar">
+      <div class="tree-root">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="2.3" width="12.4" height="11.4" rx="1.8"/><path d="M1.8 6.2h12.4M1.8 10h12.4M6.2 6.2v7.5"/></svg>
+        Tables <span class="tree-root__meta" id="tbCount"></span>
+      </div>
+      <label class="search">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.6"/><path d="m10.4 10.4 3.6 3.6"/></svg>
+        <input id="tbFind" type="search" placeholder="Find a table…" spellcheck="false" aria-label="Find a table">
+      </label>
+      <nav class="course" id="tbList"></nav>
+      <div class="progress card tb-dbcard" id="tbDbCard"></div>
+    </aside>
+
+    <main class="sheet">
+      <div class="lesson-head">
+        <div class="crumb" id="tbCrumb"></div>
+        <div class="lesson-head__row">
+          <h1 class="title" id="tbTitle">Tables</h1>
+          <div class="tags" id="tbTags"></div>
+        </div>
+        <p class="subtitle" id="tbSub"></p>
+      </div>
+      <div class="tb-bar">
+        <div class="seg" role="tablist" aria-label="View">
+          <button id="tbViewData" role="tab" class="is-on">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="2.3" width="12.4" height="11.4" rx="1.8"/><path d="M1.8 6.2h12.4M1.8 10h12.4M6.2 6.2v7.5"/></svg>Data</button>
+          <button id="tbViewStruct" role="tab">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 3.5h12M2 8h12M2 12.5h7"/></svg>Structure</button>
+        </div>
+        <label class="search tb-search">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.6"/><path d="m10.4 10.4 3.6 3.6"/></svg>
+          <input id="tbSearch" type="search" placeholder="Search every column…" spellcheck="false" aria-label="Search rows">
+          <kbd>/</kbd>
+        </label>
+        <span id="tbFilter"></span>
+        <span class="grow"></span>
+        <button class="tool" id="tbAdd" disabled>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 2.5v11M2.5 8h11"/></svg>Add row</button>
+        <button class="tool" id="tbXray" title="Trace the query behind this page in X-Ray mode">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="1.8" width="12" height="3.6" rx="1.2"/><rect x="2" y="6.2" width="12" height="3.6" rx="1.2"/><rect x="2" y="10.6" width="12" height="3.6" rx="1.2"/></svg>X-Ray<span class="wide"> this query</span></button>
+        <button class="tool icon-only" id="tbRefresh" title="Reload from the file">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13.2 6.2A5.4 5.4 0 1 0 13.4 10M13.5 2.5v3.8H9.7"/></svg></button>
+      </div>
+      <div class="tb-grid" id="tbGrid" tabindex="-1"></div>
+      <div class="tb-pager" id="tbPager"></div>
+    </main>
+
+    <aside class="rail">
+      <section class="guide card tb-row" id="tbRow"></section>
+      <section class="goals card tb-edit" id="tbEdit"></section>
+    </aside>
+  </div>
+
+  <aside id="drawer" class="drawer hidden" aria-label="sqlite3.c source">
+    <div class="drawer-head"><div id="drawerTitle"></div><button class="tool" id="drawerClose" title="Close (Esc)">✕</button></div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true"></div>
+  <div id="tip" class="tip hidden"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="dropzone" class="dropzone hidden"><div>Drop an SQLite database to upload it</div></div>
+</div>
+
+<script src="static.js"></script>
+<script src="core.js"></script>
+<script src="stages.js"></script>
+<script src="exec.js"></script>
+<script src="tables.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
